@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "SevaDesk",
+    "slug": "sevadesk-mobile",
+    "scheme": "sevadesk",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "android": { "package": "com.sevadesk.mobile" },
+    "ios": { "bundleIdentifier": "com.sevadesk.mobile" }
+  }
+}
