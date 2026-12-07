@@ -7,7 +7,16 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
-    "android": { "package": "com.sevadesk.mobile" },
-    "ios": { "bundleIdentifier": "com.sevadesk.mobile" }
+    "android": {
+      "package": "com.sevadesk.mobile"
+    },
+    "ios": {
+      "bundleIdentifier": "com.sevadesk.mobile"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "46180418-d68a-4382-8ade-49684691ee6a"
+      }
+    }
   }
 }
