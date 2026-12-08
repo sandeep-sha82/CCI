@@ -59,6 +59,7 @@ function AppContent() {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [authStep, setAuthStep] = useState<'credentials' | 'otp'>('credentials');
   const [authId, setAuthId] = useState('');
+  const [authMobile, setAuthMobile] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [otp, setOtp] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
@@ -178,14 +179,15 @@ function AppContent() {
   async function submitAuth() {
     const id = authId.trim();
     if (!id || !authPassword) { Alert.alert('Enter your details', 'Add your email or phone number and password.'); return; }
+    if (authMode === 'register' && !authMobile.trim()) { Alert.alert('Mobile number required', 'Enter a mobile number so the admin can contact you.'); return; }
     if (!isSupabaseConfigured) { Alert.alert('Supabase not connected', 'Add your Supabase URL and publishable key in .env to enable accounts.'); return; }
     setAuthBusy(true);
     try {
       const isEmail = id.includes('@');
       if (authMode === 'register') {
         const { data, error } = await supabase.auth.signUp(isEmail
-          ? { email: id, password: authPassword, options: { emailRedirectTo: Linking.createURL('/auth/callback') } }
-          : { phone: id, password: authPassword });
+          ? { email: id, password: authPassword, options: { emailRedirectTo: Linking.createURL('/auth/callback'), data: { mobile_number: authMobile.trim() } } }
+          : { phone: id, password: authPassword, options: { data: { mobile_number: authMobile.trim() } } });
         if (error) throw error;
         if (!isEmail && !data.session) { setAuthStep('otp'); Alert.alert('Verify your phone', 'Enter the verification code sent by Supabase SMS.'); }
         else if (isEmail && !data.session) Alert.alert('Check your email', 'Confirm your email address, then sign in to continue.');
@@ -205,6 +207,7 @@ function AppContent() {
     if (error) Alert.alert('Verification failed', error.message); else { setAuthOpen(false); setAuthStep('credentials'); }
   }
   async function googleSignIn() {
+    if (authMode === 'register' && !authMobile.trim()) { Alert.alert('Mobile number required', 'Enter a mobile number so the admin can contact you.'); return; }
     if (!isSupabaseConfigured) { Alert.alert('Supabase not connected', 'Configure Google under Supabase Authentication and add your Supabase keys first.'); return; }
     try {
       setAuthBusy(true);
@@ -216,6 +219,10 @@ function AppContent() {
       if (result.type === 'success' && result.url) {
         const { error: sessionError } = await supabase.auth.exchangeCodeForSession(result.url);
         if (sessionError) throw sessionError;
+        if (authMode === 'register') {
+          const { error: profileError } = await supabase.auth.updateUser({ data: { mobile_number: authMobile.trim() } });
+          if (profileError) throw profileError;
+        }
         setAuthOpen(false);
       }
     } catch (error) { Alert.alert('Google sign in', error instanceof Error ? error.message : 'Please try again.'); }
@@ -228,7 +235,7 @@ function AppContent() {
     const { data: orderId, error } = await supabase.rpc('place_service_order', {
       p_items: cartLines.map(({ service, quantity }) => ({ service_id: service.id, quantity })),
       p_contact_email: session.user.email || null,
-      p_contact_phone: session.user.phone || null,
+      p_contact_phone: session.user.user_metadata?.mobile_number || session.user.phone || null,
     });
     if (error) { Alert.alert('Could not place request', error.message); return; }
     setCart({}); setCartOpen(false); setScreen('orders');
@@ -297,7 +304,7 @@ function AppContent() {
     const current = statusLabels.indexOf(order.status.replace('_', ' ').replace(/\b\w/g, (x) => x.toUpperCase()));
     return <View style={s.orderCard}><View style={s.orderTop}><View><Text style={s.orderCode}>REQUEST #{order.id.slice(0, 7).toUpperCase()}</Text><Text style={s.orderDate}>{shortDate(order.created_at)} · {money(order.subtotal)}</Text></View><Text style={s.orderStatus}>{order.status.replace('_', ' ')}</Text></View>
       {(order.order_items || []).map((item, i) => <Text key={i} style={s.orderItem}>{item.quantity} × {item.service_title}</Text>)}
-      {admin && <><Text style={s.contactDetail}>{order.contact_email || order.contact_phone || 'No contact supplied'}</Text><View style={s.statusRow}>{statusLabels.map((status) => <Pressable key={status} onPress={() => void setOrderStatus(order.id, status.toLowerCase().replace(' ', '_'))} style={[s.statusStep, current >= statusLabels.indexOf(status) && s.statusStepOn]}><Text style={[s.statusStepText, current >= statusLabels.indexOf(status) && s.statusStepTextOn]}>{status}</Text></Pressable>)}</View></>}
+      {admin && <><Text style={s.contactDetail}>{[order.contact_email, order.contact_phone].filter(Boolean).join(' · ') || 'No contact supplied'}</Text><View style={s.statusRow}>{statusLabels.map((status) => <Pressable key={status} onPress={() => void setOrderStatus(order.id, status.toLowerCase().replace(' ', '_'))} style={[s.statusStep, current >= statusLabels.indexOf(status) && s.statusStepOn]}><Text style={[s.statusStepText, current >= statusLabels.indexOf(status) && s.statusStepTextOn]}>{status}</Text></Pressable>)}</View></>}
       {!admin && <View style={s.progressTrack}><View style={[s.progressFill, { width: `${Math.max(12, ((current + 1) / statusLabels.length) * 100)}%` as `${number}%` }]} /></View>}
     </View>;
   }
@@ -345,7 +352,7 @@ function AppContent() {
       <Text style={s.reportNote}>Active users are unique signed in customers with an open request. Earnings sum completed request totals; payments are not collected in the app yet.</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.reportFilters}>{filters.map(([value, label]) => <Pressable key={value} onPress={() => setReportFilter(value)} style={[s.reportFilter, reportFilter === value && s.reportFilterActive]}><Text style={[s.reportFilterText, reportFilter === value && s.reportFilterTextActive]}>{label}</Text></Pressable>)}</ScrollView>
       <Text style={s.sectionTitle}>Requests ({filtered.length})</Text>
-      {filtered.length ? filtered.map((order) => <View key={order.id} style={s.reportRow}><View style={s.reportRowTop}><View style={{ flex: 1 }}><Text style={s.orderCode}>REQUEST · {order.id.slice(0, 8).toUpperCase()}</Text><Text style={s.orderDate}>{new Date(order.created_at).toLocaleDateString()}</Text></View><Text style={s.reportAmount}>{money(Number(order.subtotal || 0))}</Text></View><Text style={s.reportContact}>{order.contact_email || order.contact_phone || 'No contact details'}</Text><Text style={s.reportItems}>{(order.order_items || []).map((item) => `${item.quantity} × ${item.service_title}`).join(', ') || 'No item details'}</Text><View style={s.reportRowBottom}><Text style={s.reportStatus}>{order.status.replace(/_/g, ' ')}</Text><Text style={s.reportCustomer}>{order.user_id ? 'Registered customer' : 'Guest request'}</Text></View></View>) : <Text style={s.emptyInline}>No requests match this filter.</Text>}
+      {filtered.length ? filtered.map((order) => <View key={order.id} style={s.reportRow}><View style={s.reportRowTop}><View style={{ flex: 1 }}><Text style={s.orderCode}>REQUEST · {order.id.slice(0, 8).toUpperCase()}</Text><Text style={s.orderDate}>{new Date(order.created_at).toLocaleDateString()}</Text></View><Text style={s.reportAmount}>{money(Number(order.subtotal || 0))}</Text></View><Text style={s.reportContact}>{[order.contact_email, order.contact_phone].filter(Boolean).join(' · ') || 'No contact details'}</Text><Text style={s.reportItems}>{(order.order_items || []).map((item) => `${item.quantity} × ${item.service_title}`).join(', ') || 'No item details'}</Text><View style={s.reportRowBottom}><Text style={s.reportStatus}>{order.status.replace(/_/g, ' ')}</Text><Text style={s.reportCustomer}>{order.user_id ? 'Registered customer' : 'Guest request'}</Text></View></View>) : <Text style={s.emptyInline}>No requests match this filter.</Text>}
     </View>;
   }
 
@@ -364,7 +371,7 @@ function AppContent() {
     {screen !== 'admin' && <SafeAreaView edges={['bottom']} style={s.bottomSafeArea}><View style={s.bottomNav}>{([['home', '⌂', 'Home'], ['orders', '◷', 'My requests'], ['account', '○', 'Account']] as [Screen, string, string][]).map(([key, icon, label]) => <Pressable key={key} onPress={() => { if (key === 'orders' && !session) askAuth(); setScreen(key); if (key === 'orders') void refreshAccount(session); }} style={s.navItem}><Text style={[s.navIcon, screen === key && s.navActive]}>{icon}</Text><Text style={[s.navLabel, screen === key && s.navActive]}>{label}</Text></Pressable>)}</View></SafeAreaView>}
 
     <Modal transparent animationType="slide" visible={authOpen} onRequestClose={() => setAuthOpen(false)}><KeyboardAvoidingView style={s.modalShade} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><View style={s.authSheet}><View style={s.sheetHandle} /><Pressable style={s.closeButton} onPress={() => setAuthOpen(false)}><Text style={s.closeGlyph}>×</Text></Pressable><Text style={s.authEyebrow}>WELCOME TO CCI</Text><Text style={s.authTitle}>{authMode === 'login' ? 'Good to see you.' : 'Create your account.'}</Text><Text style={s.bodyCopy}>Sign in to add a service and keep track of your applications.</Text>
-      {authStep === 'credentials' ? <><View style={s.modeToggle}><Pressable onPress={() => setAuthMode('login')} style={[s.modeTab, authMode === 'login' && s.modeActive]}><Text style={[s.modeText, authMode === 'login' && s.modeTextActive]}>Sign in</Text></Pressable><Pressable onPress={() => setAuthMode('register')} style={[s.modeTab, authMode === 'register' && s.modeActive]}><Text style={[s.modeText, authMode === 'register' && s.modeTextActive]}>Create account</Text></Pressable></View><TextInput style={s.input} value={authId} onChangeText={setAuthId} placeholder="Email address or phone number" placeholderTextColor="#98A5AA" autoCapitalize="none" keyboardType="email-address" /><TextInput style={s.input} value={authPassword} onChangeText={setAuthPassword} placeholder="Password" placeholderTextColor="#98A5AA" secureTextEntry /><Pressable disabled={authBusy} onPress={() => void submitAuth()} style={s.primaryButton}>{authBusy ? <ActivityIndicator color="#fff" /> : <Text style={s.primaryButtonText}>{authMode === 'login' ? 'Sign in' : 'Create account'}</Text>}</Pressable><View style={s.orLine}><View style={s.rule} /><Text style={s.orText}>OR</Text><View style={s.rule} /></View><Pressable onPress={() => void googleSignIn()} style={s.googleButton}><Text style={s.googleG}>G</Text><Text style={s.googleText}>Continue with Google</Text></Pressable><Text style={s.authFootnote}>By continuing, you agree to our Terms and Privacy Policy.</Text></> : <><TextInput style={s.input} value={otp} onChangeText={setOtp} placeholder="6-digit verification code" keyboardType="number-pad" /><Pressable disabled={authBusy} onPress={() => void verifyPhone()} style={s.primaryButton}><Text style={s.primaryButtonText}>Verify phone</Text></Pressable></>}
+      {authStep === 'credentials' ? <><View style={s.modeToggle}><Pressable onPress={() => setAuthMode('login')} style={[s.modeTab, authMode === 'login' && s.modeActive]}><Text style={[s.modeText, authMode === 'login' && s.modeTextActive]}>Sign in</Text></Pressable><Pressable onPress={() => setAuthMode('register')} style={[s.modeTab, authMode === 'register' && s.modeActive]}><Text style={[s.modeText, authMode === 'register' && s.modeTextActive]}>Create account</Text></Pressable></View><TextInput style={s.input} value={authId} onChangeText={setAuthId} placeholder="Email address or phone number" placeholderTextColor="#98A5AA" autoCapitalize="none" keyboardType="email-address" />{authMode === 'register' && <TextInput style={s.input} value={authMobile} onChangeText={setAuthMobile} placeholder="Mobile number (required)" placeholderTextColor="#98A5AA" keyboardType="phone-pad" />}<TextInput style={s.input} value={authPassword} onChangeText={setAuthPassword} placeholder="Password" placeholderTextColor="#98A5AA" secureTextEntry /><Pressable disabled={authBusy} onPress={() => void submitAuth()} style={s.primaryButton}>{authBusy ? <ActivityIndicator color="#fff" /> : <Text style={s.primaryButtonText}>{authMode === 'login' ? 'Sign in' : 'Create account'}</Text>}</Pressable><View style={s.orLine}><View style={s.rule} /><Text style={s.orText}>OR</Text><View style={s.rule} /></View><Pressable onPress={() => void googleSignIn()} style={s.googleButton}><Text style={s.googleG}>G</Text><Text style={s.googleText}>Continue with Google</Text></Pressable><Text style={s.authFootnote}>By continuing, you agree to our Terms and Privacy Policy.</Text></> : <><TextInput style={s.input} value={otp} onChangeText={setOtp} placeholder="6-digit verification code" keyboardType="number-pad" /><Pressable disabled={authBusy} onPress={() => void verifyPhone()} style={s.primaryButton}><Text style={s.primaryButtonText}>Verify phone</Text></Pressable></>}
       </View></KeyboardAvoidingView></Modal>
 
     <Modal transparent animationType="slide" visible={cartOpen} onRequestClose={() => setCartOpen(false)}><View style={s.modalShade}><View style={[s.authSheet, s.cartSheet]}><View style={s.sheetHandle} /><View style={s.sheetTitleRow}><View><Text style={s.authEyebrow}>READY WHEN YOU ARE</Text><Text style={s.authTitle}>Your cart</Text></View><Pressable onPress={() => setCartOpen(false)}><Text style={s.closeGlyph}>×</Text></Pressable></View>{cartLines.length ? <><ScrollView style={{ maxHeight: 310 }}>{cartLines.map(({ service, quantity }) => <View key={service.id} style={s.cartLine}><View style={{ flex: 1 }}><Text style={s.serviceName}>{service.title}</Text><Text style={s.price}>{money(service.price)}</Text></View><View style={s.quantityControl}><Pressable onPress={() => changeQuantity(service.id, -1)} style={s.quantityButton}><Text style={s.quantityText}>−</Text></Pressable><Text style={s.quantityText}>{quantity}</Text><Pressable onPress={() => changeQuantity(service.id, 1)} style={s.quantityButton}><Text style={s.quantityText}>+</Text></Pressable></View></View>)}</ScrollView><View style={s.totalRow}><Text style={s.menuText}>Estimated total</Text><Text style={s.price}>{money(cartTotal)}</Text></View><Text style={s.authFootnote}>No online payment is collected yet. The admin will confirm the final charges.</Text><Pressable onPress={() => void placeOrder()} style={s.primaryButton}><Text style={s.primaryButtonText}>Place request  ·  {money(cartTotal)}</Text></Pressable></> : <View style={s.emptyState}><Text style={s.emptyIcon}>▱</Text><Text style={s.sectionTitle}>Your cart is empty</Text><Text style={s.bodyCopy}>Choose a service to get started.</Text><Pressable onPress={() => { setCartOpen(false); setScreen('home'); }} style={s.primaryButton}><Text style={s.primaryButtonText}>Browse services</Text></Pressable></View>}</View></View></Modal>
