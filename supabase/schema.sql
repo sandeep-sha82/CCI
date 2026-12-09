@@ -16,6 +16,12 @@ language sql stable security definer
 set search_path = public, pg_temp
 as $$ select exists (select 1 from public.service_admins where user_id = auth.uid()); $$;
 
+create table if not exists public.service_app_settings (
+  id smallint primary key check (id = 1),
+  app_logo_url text
+);
+insert into public.service_app_settings(id, app_logo_url) values (1, null) on conflict (id) do nothing;
+
 create table if not exists public.service_categories (
   id uuid primary key default gen_random_uuid(),
   title text not null unique,
@@ -95,6 +101,7 @@ create index if not exists services_category_active_idx on public.services(categ
 create index if not exists order_items_order_idx on public.order_items(order_id);
 
 alter table public.service_admins enable row level security;
+alter table public.service_app_settings enable row level security;
 alter table public.service_categories enable row level security;
 alter table public.services enable row level security;
 alter table public.service_orders enable row level security;
@@ -102,6 +109,10 @@ alter table public.order_items enable row level security;
 
 drop policy if exists "Admins can read admin list" on public.service_admins;
 create policy "Admins can read admin list" on public.service_admins for select to authenticated using (public.is_service_admin());
+drop policy if exists "Anyone can read app branding" on public.service_app_settings;
+create policy "Anyone can read app branding" on public.service_app_settings for select to anon, authenticated using (true);
+drop policy if exists "Admins can update app branding" on public.service_app_settings;
+create policy "Admins can update app branding" on public.service_app_settings for update to authenticated using (public.is_service_admin()) with check (public.is_service_admin());
 drop policy if exists "Users can read active categories" on public.service_categories;
 create policy "Users can read active categories" on public.service_categories for select to anon, authenticated using (active or public.is_service_admin());
 drop policy if exists "Admins can manage categories" on public.service_categories;
@@ -159,6 +170,8 @@ revoke all on function public.place_service_order(jsonb, text, text) from public
 grant execute on function public.place_service_order(jsonb, text, text) to authenticated;
 
 grant select on public.service_categories, public.services to anon, authenticated;
+grant select on public.service_app_settings to anon, authenticated;
+grant update (app_logo_url) on public.service_app_settings to authenticated;
 grant select on public.service_orders, public.order_items, public.service_admins to authenticated;
 grant update (status) on public.service_orders to authenticated;
 grant insert, update, delete on public.service_categories, public.services to authenticated;
